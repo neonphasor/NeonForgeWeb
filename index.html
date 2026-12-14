@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, height=device-height, user-scalable=0">
+  <title>NeonForge</title>
+  <link rel="icon" type="image/png" href="neonforge-64.png">
+  <style>
+    html, body { padding: 0; margin: 0; overflow: hidden; height: 100%; background: #f0f0f0; }
+    #screen { width: 100%; height: 100%; }
+    #loading { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center;
+               justify-content: center; font: 15px "Segoe UI", system-ui, sans-serif; color: #333; }
+    #loading img { width: 128px; height: 128px; margin-bottom: 18px; }
+    #loading .title { font-size: 22px; font-weight: 600; margin-bottom: 8px; }
+    #bar { width: 280px; height: 6px; background: #ddd; border-radius: 3px; overflow: hidden; margin: 14px 0 6px; }
+    #bar div { width: 0; height: 100%; background: #308cc6; transition: width 0.2s; }
+    #status { color: #666; min-height: 1.4em; text-align: center; max-width: 520px; line-height: 1.5; }
+    #status.error { color: #a00; }
+  </style>
+</head>
+<body>
+  <div id="loading">
+    <img src="neonforge-128.png" alt="">
+    <div class="title">NeonForge</div>
+    <div id="bar"><div></div></div>
+    <div id="status">Loading...</div>
+  </div>
+  <div id="screen" style="display:none"></div>
+
+  <script>
+    const loading = document.getElementById('loading');
+    const screen = document.getElementById('screen');
+    const status = document.getElementById('status');
+    const bar = document.querySelector('#bar div');
+    function fail(message) {
+      status.className = 'error';
+      status.innerHTML = message;
+      document.getElementById('bar').style.display = 'none';
+    }
+    // What NeonForge needs from the browser, checked before the large download starts.
+    function missingFeature() {
+      if (typeof WebAssembly !== 'object') return 'WebAssembly';
+      if (typeof WebAssembly.Suspending !== 'function')
+        return 'WebAssembly promise integration (Chrome or Edge 137+, Firefox 153+, Safari 27+)';
+      const gl = document.createElement('canvas').getContext('webgl2');
+      if (!gl) return 'WebGL 2 (3D graphics)';
+      return null;
+    }
+    // Shows download progress for the app's main file.
+    const realFetch = window.fetch;
+    window.fetch = async (input, init) => {
+      const response = await realFetch(input, init);
+      const url = typeof input === 'string' ? input : input.url;
+      const total = Number(response.headers.get('content-length')) || 0;
+      if (!url.endsWith('.wasm') || !response.body || !total) return response;
+      let loaded = 0;
+      const stream = response.body.pipeThrough(new TransformStream({
+        transform(chunk, controller) {
+          loaded += chunk.length;
+          bar.style.width = Math.min(100, 100 * loaded / total) + '%';
+          status.textContent = `Downloading... ${(loaded / 1048576).toFixed(0)} MB`;
+          controller.enqueue(chunk);
+        }
+      }));
+      return new Response(stream, { headers: response.headers, status: response.status });
+    };
+    // Closing or reloading the tab with unsaved changes asks first (set by the app).
+    window.addEventListener('beforeunload', e => {
+      if (window.neonforgeUnsaved) { e.preventDefault(); e.returnValue = ''; }
+    });
+    async function start() {
+      const missing = missingFeature();
+      if (missing) {
+        fail(`This browser cannot run NeonForge: it lacks ${missing}.<br>Please use a current version of Chrome, Edge, Firefox or Safari.`);
+        return;
+      }
+      try {
+        await qtLoad({
+          qt: {
+            onLoaded: () => { loading.style.display = 'none'; screen.style.display = 'block'; },
+            onExit: exit => {
+              screen.style.display = 'none';
+              loading.style.display = 'flex';
+              fail('NeonForge stopped' + (exit.text ? `: ${exit.text}` : '.') + ' Reload the page to start again.');
+            },
+            entryFunction: window.NeonForge_entry,
+            // Diagnostics: index.html?env=NAME=value sets environment variables for the app.
+            environment: Object.fromEntries(new URLSearchParams(location.search).getAll('env')
+              .map(kv => [kv.split('=')[0], kv.split('=').slice(1).join('=')])),
+            containerElements: [screen],
+          }
+        });
+        status.textContent = 'Starting...';
+      } catch (e) {
+        console.error(e);
+        fail('NeonForge could not start: ' + e);
+      }
+    }
+  </script>
+  <script src="NeonForge.js"></script>
+  <script src="qtloader.js" onload="start()"></script>
+</body>
+</html>

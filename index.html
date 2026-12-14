@@ -58,7 +58,7 @@
         transform(chunk, controller) {
           loaded += chunk.length;
           bar.style.width = Math.min(100, 100 * loaded / total) + '%';
-          status.textContent = `Downloading... ${(loaded / 1048576).toFixed(0)} MB`;
+          status.textContent = 'Downloading...';
           controller.enqueue(chunk);
         }
       }));

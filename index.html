@@ -16,6 +16,11 @@
     #bar div { width: 0; height: 100%; background: #308cc6; transition: width 0.2s; }
     #status { color: #666; min-height: 1.4em; text-align: center; max-width: 520px; line-height: 1.5; }
     #status.error { color: #a00; }
+    #gl-lost { position: fixed; left: 50%; top: 40%; transform: translate(-50%, -50%); z-index: 1000; display: none;
+               max-width: 520px; padding: 18px 22px; background: #fff8e1; border: 1px solid #e0b000; border-radius: 6px;
+               box-shadow: 0 4px 18px rgba(0,0,0,0.25); font: 15px "Segoe UI", system-ui, sans-serif; color: #333; line-height: 1.5; }
+    #gl-lost b { display: block; font-size: 17px; margin-bottom: 6px; }
+    #gl-lost button { margin-top: 12px; margin-right: 8px; font: inherit; padding: 4px 14px; }
   </style>
 </head>
 <body>
@@ -26,6 +31,13 @@
     <div id="status">Loading...</div>
   </div>
   <div id="screen" style="display:none"></div>
+  <div id="gl-lost" role="alert">
+    <b>The 3D view stopped drawing</b>
+    The browser's graphics stopped working (this happens when the browser or the graphics driver has a problem),
+    so the 3D view is blank. Your model is still there: save it now with File &gt; Save, then close the browser
+    completely, start it again and reopen this page.
+    <div><button id="gl-lost-reload">Reload the page</button><button id="gl-lost-close">Hide this message</button></div>
+  </div>
 
   <script>
     const loading = document.getElementById('loading');
@@ -43,7 +55,8 @@
       if (typeof WebAssembly.Suspending !== 'function')
         return 'WebAssembly promise integration (Chrome or Edge 137+, Firefox 153+, Safari 27+)';
       const gl = document.createElement('canvas').getContext('webgl2');
-      if (!gl) return 'WebGL 2 (3D graphics)';
+      if (!gl || gl.isContextLost())
+        return 'working 3D graphics (WebGL 2). If NeonForge worked here before, close the browser completely and start it again';
       return null;
     }
     // Shows download progress for the app's main file.
@@ -63,6 +76,24 @@
         }
       }));
       return new Response(stream, { headers: response.headers, status: response.status });
+    };
+    // The browser can take a page's 3D graphics away (its graphics process crashed or the
+    // driver reset): the view then shows a blank area with a small sad-face icon, and only a
+    // browser restart brings it back. Say so instead of leaving a blank view.
+    const glLost = document.getElementById('gl-lost');
+    document.getElementById('gl-lost-close').onclick = () => { glLost.style.display = 'none'; };
+    document.getElementById('gl-lost-reload').onclick = () => location.reload();
+    const realGetContext = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (type, ...args) {
+      const ctx = realGetContext.call(this, type, ...args);
+      if (ctx && /webgl/.test(type) && !this.neonforgeWatched) {
+        this.neonforgeWatched = true;
+        (window.neonforgeGlCanvases ||= []).push(this);  // for tests
+        this.addEventListener('webglcontextlost', () => {
+          if (screen.style.display !== 'none') glLost.style.display = 'block';
+        });
+      }
+      return ctx;
     };
     // Closing or reloading the tab with unsaved changes asks first (set by the app).
     window.addEventListener('beforeunload', e => {
